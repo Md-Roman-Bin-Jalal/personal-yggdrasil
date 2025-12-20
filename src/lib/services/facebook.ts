@@ -1,6 +1,6 @@
 import { browser } from '$app/environment';
 import { supabase } from '$lib/supabaseClient';
-import { PUBLIC_FACEBOOK_APP_ID } from '$env/static/public';
+import { PUBLIC_FACEBOOK_APP_ID, PUBLIC_POSTS_PER_TREE_LEVEL } from '$env/static/public';
 
 // Facebook App Configuration
 const FACEBOOK_APP_ID = PUBLIC_FACEBOOK_APP_ID;
@@ -36,6 +36,7 @@ export interface FacebookUserData {
     name: string;
     email?: string;
     realm?: string;
+    synced_at?: string;
     [key: string]: any;
 }
 
@@ -221,9 +222,54 @@ class FacebookAuthService {
                 throw fetchError;
             }
 
+            // 2. Determine Tree Model based on Posts Count (Activity)
+            // Note: 'life_events' edge is not available on User node in v19.0
+            const posts = userData.additional_data?.posts?.data || [];
+            const activityCount = posts.length;
+
+            // Base model is index 1 (Young Oak Seedling)
+            // Progression: Index = 1 + activityCount
+            // Models: 
+            // 0: 0-Sprouting Life.glb
+            // 1: 1-Young Oak Seedling.glb (Default)
+            // 2: 2-Lush Canopy.glb
+            // 3: 3-Ancient Oak Tree.glb
+            // 4: 4-Ancient Oak.glb
+
+            // Progression Threshold
+            const postsPerLevel = parseInt(PUBLIC_POSTS_PER_TREE_LEVEL || '20', 10);
+
+            const availableModels = [
+                'transition/0-Sprouting Life.glb',
+                'transition/1-Young Oak Seedling.glb',
+                'transition/2-Lush Canopy.glb',
+                'transition/3-Ancient Oak Tree.glb',
+                'transition/4-Ancient Oak.glb'
+            ];
+
+            // Calculate target index
+            // e.g. 0 posts = index 1
+            // 20 posts = index 2
+            // 40 posts = index 3
+            // 60 posts = index 4
+            const rawLevel = activityCount / postsPerLevel;
+            const levelFloor = Math.floor(rawLevel);
+            const targetIndex = Math.min(1 + levelFloor, availableModels.length - 1);
+
+            console.log('--- Tree Progression Debug ---');
+            console.log('Posts:', activityCount);
+            console.log('Env raw:', PUBLIC_POSTS_PER_TREE_LEVEL);
+            console.log('Threshold parsed:', postsPerLevel);
+            console.log('Raw Level:', rawLevel);
+            console.log('Calculated Index:', targetIndex);
+            console.log('Assigned Model:', availableModels[targetIndex]);
+            console.log('-----------------------------');
+
+            const assignedModel = availableModels[targetIndex];
+
             if (existingUser) {
-                // 2. User exists: Update data ONLY (preserve assigned_model and realm)
-                console.log('User exists, updating data...');
+                // 3. User exists: Update data
+                console.log('User exists, updating data and model...');
 
                 // If we fetched a realm, ensure it's in our local state
                 if (existingUser.realm) {
@@ -234,27 +280,34 @@ class FacebookAuthService {
                     userData.username = existingUser.username;
                 }
 
+                // CRITICAL: Update local state with the new model so UI reflects it immediately
+                userData.assigned_model = assignedModel;
+                if (this.userData) this.userData.assigned_model = assignedModel;
+
                 const { error: updateError } = await supabase
                     .from('profiles')
                     .update({
                         facebook_data: userData,
+                        assigned_model: assignedModel, // Update model based on new life events
                         updated_at: new Date().toISOString()
                     })
                     .eq('id', userData.id);
 
                 if (updateError) throw updateError;
             } else {
-                // 3. New User: Randomly assign tree and insert
-                console.log('New user, assigning random tree...');
-                const availableModels = ['generated_tree_v1.glb', 'generated_tree_v2.glb'];
-                const randomModel = availableModels[Math.floor(Math.random() * availableModels.length)];
+                // 4. New User: Assign default tree (or progressed if they already have life events)
+                console.log('New user, assigning tree model:', assignedModel);
+
+                // Update local state
+                userData.assigned_model = assignedModel;
+                if (this.userData) this.userData.assigned_model = assignedModel;
 
                 const { error: insertError } = await supabase
                     .from('profiles')
                     .insert({
                         id: userData.id,
                         facebook_data: userData,
-                        assigned_model: randomModel,
+                        assigned_model: assignedModel,
                         // Realm is initially null, set by onboarding
                         created_at: new Date().toISOString(),
                         updated_at: new Date().toISOString()
@@ -262,6 +315,9 @@ class FacebookAuthService {
 
                 if (insertError) throw insertError;
             }
+
+            // Notify listeners of the update
+            this.notify();
 
             // 4. Save to History (Daily Snapshot)
             try {
@@ -385,6 +441,7 @@ class FacebookAuthService {
             this.userData = {
                 ...userData,
                 additional_data: additionalData,
+                synced_at: new Date().toISOString(),
                 access_token_info: {
                     access_token: accessToken,
                     token_type: 'bearer'
@@ -417,6 +474,21 @@ class FacebookAuthService {
         } catch (e: any) {
             return { error: e.message };
         }
+    }
+
+    // Manually refresh data
+    async refresh() {
+        if (!this.user?.accessToken) {
+            this.error = 'No active session to refresh.';
+            this.notify();
+            return;
+        }
+        await this.fetchUserData(this.user.accessToken);
+    }
+
+    // Disconnect/Logout (Alias for clarity in UI)
+    disconnect() {
+        this.logout();
     }
 }
 
