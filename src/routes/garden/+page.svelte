@@ -17,6 +17,7 @@
   // Activity Densities
   let socialDensity = 0;
   let productiveDensity = 0;
+  let activityCount = 0;
   
   // Foundation Data
   let foundationMetrics: Record<string, FoundationMetrics> | null = null;
@@ -55,11 +56,29 @@
 
   onMount(async () => {
     // Subscribe to Auth
+    // Subscribe to Auth
     const unsubscribe = facebookAuth.subscribe(async (state) => {
         if (state.isLoading) return;
 
         if (state.userData && state.userData.id) {
             viewerId = state.userData.id;
+            
+            console.log('Auth State Update:', { 
+                owner: isOwner, 
+                currentModel: assignedModel, 
+                newModel: state.userData.assigned_model 
+            });
+
+            // If viewing own garden, allow real-time updates from the service (e.g. after model calculation)
+            if (isOwner && state.userData.assigned_model && state.userData.assigned_model !== assignedModel) {
+                 console.log('Received updated model from auth service:', state.userData.assigned_model);
+                 assignedModel = state.userData.assigned_model;
+                  // Ensure .glb extension if missing
+                 if (assignedModel && !assignedModel.endsWith('.glb')) {
+                     assignedModel += '.glb';
+                 }
+            }
+            
         } else if (!state.isLoading && !state.user && !targetUserId) {
              goto('/');
         }
@@ -130,6 +149,11 @@
                 socialDensity = scores.socialDensity;
                 productiveDensity = scores.productiveDensity;
 
+                // Extract Posts Count (proxy for Life Activity)
+                const posts = userData.additional_data?.posts?.data || [];
+                activityCount = posts.length; 
+                console.log('Activity (Posts) Data:', posts);
+
                 // Calculate foundation metrics
                 foundationMetrics = getAllFoundationMetrics(userData);
 
@@ -190,7 +214,7 @@
             <span class="text-red-400">{error}</span>
         {:else}
             <span class="text-xs text-gray-400">
-            Social: {socialDensity.toFixed(2)} | Productive: {productiveDensity.toFixed(2)}
+            Activity (Posts): {activityCount} | Social: {socialDensity.toFixed(2)} | Professional: {productiveDensity.toFixed(2)}
             </span>
         {/if}
         </p>
