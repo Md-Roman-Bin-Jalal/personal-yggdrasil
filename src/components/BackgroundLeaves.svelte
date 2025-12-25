@@ -11,6 +11,7 @@
   // Load models once
   const redLeaf = useGltf('/model/leaf/red-leaf.glb');
   const greenLeaf = useGltf('/model/leaf/green-leaf.glb');
+  const dryLeaf = useGltf('/model/leaf/dry-leaf .glb');
 
   useTask((delta) => {
     $time += delta;
@@ -46,6 +47,10 @@
   $: socialPositions = generateRandomPositions(socialDensity);
   $: productivePositions = generateRandomPositions(productiveDensity);
   
+  // Dry leaves logic: show 50 if both densities are 0
+  $: showDryLeaves = socialDensity === 0 && productiveDensity === 0;
+  $: dryPositions = showDryLeaves ? generateRandomPositions(200) : [];
+
 </script>
 
 <!-- Background Leaves: Social (Red) -->
@@ -69,6 +74,22 @@
     {#each productivePositions as pos, i (i)}
         <T 
             is={$greenLeaf.scene.clone()}
+            position={pos}
+            scale={0.4}
+            rotation={[
+                Math.sin($time * 5 + i) * 0.2 + (i % 3), 
+                Math.cos($time * 3 + i) * 0.2 + (i % 2), 
+                Math.sin($time * 4 + i) * 0.2
+            ]}
+        />
+    {/each}
+{/if}
+
+<!-- Background Leaves: Inactivity (Dry) -->
+{#if $dryLeaf && showDryLeaves}
+    {#each dryPositions as pos, i (i)}
+        <T 
+            is={$dryLeaf.scene.clone()}
             position={pos}
             scale={0.4}
             rotation={[

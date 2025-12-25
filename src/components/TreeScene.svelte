@@ -4,6 +4,7 @@
   import { T } from '@threlte/core';
   import BackgroundLeaves from './BackgroundLeaves.svelte';
   import LeafProgressMeter from './LeafProgressMeter.svelte';
+  import SocialSquirrel from './SocialSquirrel.svelte';
 
   export let modelName: string;
   export let socialDensity: number = 0;
@@ -66,6 +67,9 @@
 
     <!-- Background Leaves -->
     <BackgroundLeaves {socialDensity} {productiveDensity} />
+
+    <!-- Social Squirrel -->
+    <SocialSquirrel {socialDensity} />
 
     <!-- Realm Markers -->
     {#each realms as realm}
