@@ -322,19 +322,37 @@ class FacebookAuthService {
             // 4. Save to History (Daily Snapshot)
             try {
                 const today = new Date().toISOString().split('T')[0];
+
+                // Get current weather from store
+                const { weatherStore, getTimeBasedWeather, getCurrentHour, getCurrentSeason } = await import('$lib/utils/weatherUtils');
+
+                let weatherState: any = null;
+                const unsubscribe = weatherStore.subscribe(state => {
+                    weatherState = state;
+                });
+                unsubscribe();
+
+                // Calculate auto weather based on time/season
+                const autoWeather = getTimeBasedWeather(getCurrentHour(), getCurrentSeason());
+
+                // Get manual weather if user has set it
+                const manualWeather = weatherState?.isAuto ? null : weatherState?.current;
+
                 const { error: historyError } = await supabase
                     .from('garden_history')
                     .upsert({
                         user_id: userData.id,
                         snapshot_date: today,
                         facebook_data: userData,
-                        created_at: new Date().toISOString() // upsert might ignore this on update depending on config, but harmless
+                        weather_auto: autoWeather,
+                        weather_manual: manualWeather,
+                        created_at: new Date().toISOString()
                     }, { onConflict: 'user_id, snapshot_date' });
 
                 if (historyError) {
                     console.error('Failed to save history snapshot:', historyError);
                 } else {
-                    console.log('Saved history snapshot for', today);
+                    console.log('Saved history snapshot for', today, 'with auto:', autoWeather, 'manual:', manualWeather);
                 }
             } catch (histErr) {
                 console.error('History save exception:', histErr);

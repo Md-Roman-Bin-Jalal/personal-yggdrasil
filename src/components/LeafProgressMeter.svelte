@@ -42,7 +42,7 @@
         const colProgress = col / (leavesInRow - 1 || 1); // 0 to 1 from left to right
         
         // X position: spread across the width
-        const x = 8 + (colProgress - 0.5) * 2 * rowWidth;
+        const x = 12 + (colProgress - 0.5) * 2 * rowWidth;
         
         // Z position for depth variation
         const z = (Math.random() - 0.5) * 0.5;
@@ -60,7 +60,7 @@
       const progress = positions.length / totalLeaves;
       const y = -3 + progress * 5;
       const widthFactor = Math.sin(progress * Math.PI);
-      const x = 8 + (Math.random() - 0.5) * widthFactor * 2;
+      const x = 12 + (Math.random() - 0.5) * widthFactor * 2;
       const z = (Math.random() - 0.5) * 0.5;
       const rotation = (Math.random() - 0.5) * 30;
       positions.push({ x, y, z, rotation });
@@ -76,7 +76,7 @@
 
   <!-- Progress Display (3D HTML overlay) -->
   {#if goalType}
-    <T.Group position={[8, 3, 0]}>
+    <T.Group position={[12, 3, 0]}>
       <HTML transform center>
         <div class="progress-display">
           <p class="progress-label">Goal Progress:</p>
