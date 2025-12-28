@@ -4,6 +4,7 @@
 	import { supabase } from '$lib/supabaseClient';
     import Onboarding from '../components/Onboarding.svelte';
     import GoalSelector from '../components/GoalSelector.svelte';
+    import GardenHistoryModal from '../components/GardenHistoryModal.svelte';
     import { fade } from 'svelte/transition';
     import type { GoalType } from '$lib/utils/goalUtils';
     import { getGoalTypeLabel, getGoalTypeIcon } from '$lib/utils/goalUtils';
@@ -27,8 +28,7 @@
     let searchError = '';
     let isSearching = false;
 
-    let showHistoryPicker = false;
-    let historyDate = '';
+    let showHistoryModal = false;
     let historyError = '';
 
     let showGoalSelector = false;
@@ -43,7 +43,7 @@
         const err = $page.url.searchParams.get('history_error');
         if (err) {
             historyError = err;
-            showHistoryPicker = true; // Open picker so they can try again
+            showHistoryModal = true; // Open picker so they can try again
             // Clear param from URL without reload
             window.history.replaceState({}, '', '/');
         }
@@ -87,16 +87,6 @@
         }
     }
 
-    function toggleHistoryPicker() {
-        showHistoryPicker = !showHistoryPicker;
-    }
-
-    function handleHistoryNav() {
-        if (historyDate) {
-            historyError = '';
-            goto(`/garden?date=${historyDate}`);
-        }
-    }
 
     async function handleSetUsername() {
         if (!usernameInput.trim()) {
@@ -167,6 +157,17 @@
 {/if}
 
 <DataControlModal isOpen={showDataModal} on:close={() => showDataModal = false} />
+
+{#if showHistoryModal && authState.userData}
+    <GardenHistoryModal
+        userId={authState.userData.id}
+        isOpen={showHistoryModal}
+        on:close={() => showHistoryModal = false}
+        on:select={(e) => {
+            goto(`/garden?date=${e.detail.date}`);
+        }}
+    />
+{/if}
 
 {#if showGoalSelector && authState.userData}
     <GoalSelector 
@@ -278,33 +279,14 @@
                         <!-- History Section -->
                          <div class="relative">
                             <button 
-                                on:click={toggleHistoryPicker}
+                                on:click={() => showHistoryModal = true}
                                 class="w-full py-2 bg-gray-700/50 hover:bg-gray-700 text-gray-300 text-sm font-medium rounded-lg transition border border-gray-600"
                             >
-                                {showHistoryPicker ? 'Cancel' : 'View Previous Gardens'}
+                                View Previous Gardens
                             </button>
                             
-                            {#if showHistoryPicker}
-                                <div class="mt-2 p-3 bg-gray-900/90 rounded-xl border border-gray-600 animate-in fade-in slide-in-from-top-2">
-                                    <p class="text-xs text-gray-400 mb-2">Time Travel to:</p>
-                                    <div class="flex space-x-2">
-                                        <input 
-                                            type="date" 
-                                            bind:value={historyDate}
-                                            class="flex-1 bg-gray-800 border border-gray-600 rounded px-2 py-1 text-sm text-white focus:outline-none focus:border-green-500"
-                                        />
-                                        <button 
-                                            on:click={handleHistoryNav}
-                                            disabled={!historyDate}
-                                            class="px-3 py-1 bg-green-600 hover:bg-green-500 text-white text-xs font-bold rounded disabled:opacity-50 disabled:cursor-not-allowed"
-                                        >
-                                            Go
-                                        </button>
-                                    </div>
-                                    {#if historyError}
-                                        <p class="text-red-400 text-xs mt-2">{historyError}</p>
-                                    {/if}
-                                </div>
+                            {#if historyError}
+                                <p class="text-red-400 text-xs mt-2">{historyError}</p>
                             {/if}
                          </div>
                         

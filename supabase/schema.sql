@@ -15,12 +15,26 @@ drop table if exists profiles;
 -- ==========================================
 
 -- PROFILES
--- Stores user identity, current realm, assigned tree, and latest Facebook data
+-- Stores user identity, current realm, assigned tree, runes, purchased trees/realms, and latest Facebook data
 create table profiles (
   id text primary key, -- Facebook ID
   username text unique, -- Unique handle (e.g. @thor)
-  assigned_model text, -- The 3D tree model file
-  realm text, -- The Norse realm (e.g. Asgard)
+  assigned_model text default 'tree/1-young-oak-seedling.glb', -- The 3D tree model file (equipped)
+  realm text, -- The Norse realm assigned during onboarding (e.g. Asgard)
+  active_realm text, -- The currently selected/active realm to display (can switch between purchased realms)
+  rune_points integer default 0, -- Total rune points earned from milestones
+  purchased_trees text[] default array['tree/1-young-oak-seedling.glb']::text[], -- Array of purchased/unlocked tree models
+  purchased_realms text[] default array[]::text[], -- Array of purchased/unlocked realms (assigned realm is free, others must be purchased)
+  milestones_claimed jsonb default '{
+    "friends_100": false,
+    "friends_500": false,
+    "friends_1000": false,
+    "friends_5000": false,
+    "posts_100": false,
+    "posts_500": false,
+    "posts_1000": false,
+    "posts_5000": false
+  }'::jsonb, -- Tracks which milestones have been claimed
   facebook_data jsonb, -- Full latest JSON blob from FB
   weather_settings jsonb, -- User's weather preferences (mode, manualWeather)
   updated_at timestamp with time zone default timezone('utc'::text, now()) not null,
@@ -36,6 +50,8 @@ create table garden_history (
   facebook_data jsonb, -- The FB data state on that day
   weather_auto text, -- Auto-generated weather based on time/season
   weather_manual text, -- User-selected weather (if any)
+  rune_points integer default 0, -- Rune points at the time of snapshot
+  assigned_model text, -- The tree model equipped at the time of snapshot
   created_at timestamp with time zone default timezone('utc'::text, now()) not null,
   unique(user_id, snapshot_date) -- One snapshot per user per day
 );
@@ -86,6 +102,9 @@ create policy "Enable insert for anon (Demo)"
 create policy "Enable update for anon (Demo)" 
   on profiles for update using (true);
 
+create policy "Enable delete for anon (Demo)" 
+  on profiles for delete using (true);
+
 -- HISTORY POLICIES
 create policy "Public history is viewable by everyone" 
   on garden_history for select using (true);
@@ -96,6 +115,9 @@ create policy "Enable insert for anon (Demo)"
 create policy "Enable update for anon (Demo)" 
   on garden_history for update using (true);
 
+create policy "Enable delete for anon (Demo)" 
+  on garden_history for delete using (true);
+
 -- GOALS POLICIES
 create policy "Public goals are viewable by everyone" 
   on user_goals for select using (true);
@@ -105,6 +127,9 @@ create policy "Enable insert for anon (Demo)"
 
 create policy "Enable update for anon (Demo)" 
   on user_goals for update using (true);
+
+create policy "Enable delete for anon (Demo)" 
+  on user_goals for delete using (true);
 
 -- REALM JOURNALS POLICIES
 create policy "Journals are viewable by owner" 
@@ -120,11 +145,11 @@ create policy "Enable delete for anon (Demo)"
 -- VERIFICATION QUERIES (Run these to check data)
 -- ==========================================
 
--- 1. See all profiles
--- select * from profiles;
+-- 1. See all profiles with runes and milestones
+-- select id, username, realm, assigned_model, rune_points, purchased_trees, milestones_claimed from profiles;
 
 -- 2. Check usernames and realms
--- select id, username, realm, assigned_model from profiles;
+-- select id, username, realm, assigned_model, rune_points from profiles;
 
 -- 3. See all history snapshots
 -- select * from garden_history order by snapshot_date desc;
@@ -138,12 +163,15 @@ create policy "Enable delete for anon (Demo)"
 --   jsonb_array_length(facebook_data->'additional_data'->'friends'->'data') as friend_count
 -- from profiles;
 
--- 5. DETAILED INSPECTION: See all requested fields
+-- 5. DETAILED INSPECTION: See all requested fields including runes
 -- select 
 --   id,
 --   username,
 --   realm,
 --   assigned_model,
+--   rune_points,
+--   purchased_trees,
+--   milestones_claimed,
 --   weather_settings,
 --   facebook_data->>'name' as name,
 --   facebook_data->>'email' as email,

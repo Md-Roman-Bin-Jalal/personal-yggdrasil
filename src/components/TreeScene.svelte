@@ -12,6 +12,7 @@
   import * as THREE from 'three';
 
   export let modelName: string;
+  export let treeScale: number = 8.5; // Individual tree scaling
   export let socialDensity: number = 0;
   export let productiveDensity: number = 0;
   export let goalProgress: number = 0; // 0-100
@@ -20,7 +21,24 @@
   export let goalType: any = null;
   export let showRealmMarkers: boolean = true;
   export let hideGoalLeaves: boolean = false;
-  export let hideForJournal: boolean = false; // Hide realm markers and goal when journal is open
+  export let hideOverlays: boolean = false; // Hide realm markers and goal when journal or milestones are open
+  export let hideUpsideDownButton: boolean = false;
+  
+  // Cinematic intro props
+  export let introMode: boolean = false;
+  export let introCurrentRealm: RealmName | null = null;
+  export let introRevealedRealms: RealmName[] = []; // All realms that have been revealed (stay visible)
+  export let showIntroRealmName: boolean = false;
+  export let introCameraPosition: [number, number, number] = [12, 4, 12];
+  export let introCameraTarget: [number, number, number] = [0, 2, 0];
+  
+  // Outro animation props (reverse animation for rebirth/terminate)
+  export let outroMode: boolean = false;
+  export let outroVisibleRealms: RealmName[] = []; // Realms that are still visible during outro
+  export let outroCurrentRealm: RealmName | null = null; // Current realm camera is focused on
+  
+  // Realm ownership - only show realms the user owns (assigned + purchased)
+  export let ownedRealms: RealmName[] = []; // Empty array means show all realms (backwards compatible)
 
   const dispatch = createEventDispatcher();
 
@@ -51,6 +69,23 @@
     isUpsideDown = true;
     animationStartTime = Date.now();
     animationPhase = 'spin-horizontal';
+  }
+  
+  // Get button text based on animation phase
+  function getButtonText(): string {
+    if (!isAnimating) return 'Upside Down';
+    
+    switch (animationPhase) {
+      case 'spin-horizontal':
+      case 'pause-1':
+        return 'Rotating';
+      case 'flip-down':
+      case 'stay':
+      case 'flip-up':
+        return 'Flipping';
+      default:
+        return 'Upside Down';
+    }
   }
   
   // Animation loop for upside down effect
@@ -154,6 +189,10 @@
   let rafId: number | null = null;
   function animationLoop() {
     updateUpsideDownAnimation();
+    // Update camera look-at during intro or outro mode
+    if ((introMode || outroMode) && camera) {
+      camera.lookAt(introCameraTarget[0], introCameraTarget[1], introCameraTarget[2]);
+    }
     rafId = requestAnimationFrame(animationLoop);
   }
   
@@ -164,7 +203,7 @@
     };
   });
 
-  const realms = [
+  const allRealms = [
     // Top tier - Crown of tree
     { name: 'Asgard' as RealmName, rune: 'ᚨᛊᚷᚨᚱᛞ', position: [0, 5, 0] as [number, number, number] },
     
@@ -182,6 +221,11 @@
     { name: 'Muspelheim' as RealmName, rune: 'ᛗᚢᛊᛈᛖᛚᚺᛖᛁᛗ', position: [5, 1.5, 5] as [number, number, number] },
     { name: 'Helheim' as RealmName, rune: 'ᚺᛖᛚᚺᛖᛁᛗ', position: [0, 0.5, 7] as [number, number, number] },
   ];
+  
+  // Filter realms based on ownership - if ownedRealms is empty/not provided, show all (backwards compatible)
+  $: realms = ownedRealms.length > 0 
+    ? allRealms.filter(r => ownedRealms.includes(r.name))
+    : allRealms;
   
   // Realm-based lighting when effect is active
   function getAmbientIntensity(): number {
@@ -293,10 +337,11 @@
     <!-- Camera -->
     <T.PerspectiveCamera
       makeDefault
-      position={[12, 4, 12]}
+      position={(introMode || outroMode) ? introCameraPosition : [12, 4, 12]}
       fov={55}
       bind:ref={camera}
     >
+      {#if !introMode && !outroMode}
       <OrbitControls 
         enableDamping
         maxPolarAngle={Math.PI * 0.7}
@@ -305,32 +350,37 @@
         maxDistance={35}
         target={[0, 2, 0]} 
       />
+      {/if}
     </T.PerspectiveCamera>
 
     <!-- Lighting (Dynamic based on active realm effect) -->
     <T.AmbientLight intensity={getAmbientIntensity()} color={getAmbientColor()} />
     <T.DirectionalLight position={[10, 10, 5]} intensity={getDirectionalIntensity()} castShadow />
 
-    <!-- Scene Group for upside-down rotation effect -->
+    <!-- Background Leaves (stays normal, not affected by upside-down) -->
+    {#if !introMode && !outroMode}
+    <BackgroundLeaves {socialDensity} {productiveDensity} />
+    {/if}
+    
+    <!-- Realm Effect System (stays normal, not affected by upside-down) -->
+    {#if !introMode && !outroMode}
+    <RealmEffectSystem activeRealm={activeRealmEffect} />
+    <DoubleClickedRealmEffectSystem activeRealm={activeDoubleClickedRealm} />
+    {/if}
+
+    <!-- Scene Group for upside-down rotation effect (only tree and realm names) -->
     <T.Group rotation.y={horizontalRotation} rotation.z={verticalRotation}>
       <!-- Model -->
       {#if modelName}
         <GLTF 
           url={`/model/${modelName}`} 
           position={[0, 2, 0]} 
-          scale={8.5}
+          scale={treeScale}
         />
       {/if}
 
-      <!-- Background Leaves -->
-      <BackgroundLeaves {socialDensity} {productiveDensity} />
-      
-      <!-- Realm Effect System (replaces WeatherSystem) -->
-      <RealmEffectSystem activeRealm={activeRealmEffect} />
-      <DoubleClickedRealmEffectSystem activeRealm={activeDoubleClickedRealm} />
-
-      <!-- Realm Markers as clickable spheres (hidden when journal is open) -->
-      {#if showRealmMarkers && !hideForJournal}
+      <!-- Realm Markers as clickable spheres (hidden when journal is open, intro mode, or outro mode) -->
+      {#if showRealmMarkers && !hideOverlays && !introMode && !outroMode}
         {#each realms as realm}
           <T.Group position={realm.position}>
             <!-- Invisible clickable sphere -->
@@ -371,22 +421,48 @@
           </T.Group>
         {/each}
       {/if}
-
-      <!-- Leaf Progress Meter (hidden when journal is open) -->
-      {#if goalProgress > 0 && goalType && !hideGoalLeaves && !hideForJournal}
-        <LeafProgressMeter 
-          progress={goalProgress} 
-          {currentValue}
-          {targetValue}
-          {goalType}
-        />
+      
+      <!-- Intro Realm Name Display - show all revealed realms (they stay visible) - uses allRealms for intro -->
+      {#if introMode}
+        {#each allRealms.filter(r => introRevealedRealms.includes(r.name)) as realm}
+          <T.Group position={realm.position}>
+            <HTML transform>
+              <div class="intro-realm-name {introCurrentRealm === realm.name && showIntroRealmName ? 'current' : 'revealed'}">
+                <span class="intro-realm-rune">{realm.rune}</span>
+              </div>
+            </HTML>
+          </T.Group>
+        {/each}
+      {/if}
+      
+      <!-- Outro Realm Name Display - reuse intro styling, realms vanish one by one - uses allRealms for outro -->
+      {#if outroMode}
+        {#each allRealms.filter(r => outroVisibleRealms.includes(r.name)) as realm}
+          <T.Group position={realm.position}>
+            <HTML transform>
+              <div class="intro-realm-name {outroCurrentRealm === realm.name ? 'current' : 'revealed'}">
+                <span class="intro-realm-rune">{realm.rune}</span>
+              </div>
+            </HTML>
+          </T.Group>
+        {/each}
       {/if}
     </T.Group>
+
+    <!-- Leaf Progress Meter (stays normal, not affected by upside-down) -->
+    {#if goalProgress > 0 && goalType && !hideGoalLeaves && !hideOverlays && !introMode && !outroMode}
+      <LeafProgressMeter 
+        progress={goalProgress}  
+        {currentValue}
+        {targetValue}
+        {goalType}
+      />
+    {/if}
   </Canvas>
 </div>
 
-<!-- Active Effect Indicator (hidden when journal is open) -->
-{#if activeRealmEffect && !hideForJournal}
+<!-- Active Effect Indicator (hidden when journal is open, intro mode, or outro mode) -->
+{#if activeRealmEffect && !hideOverlays && !introMode && !outroMode}
   <div class="effect-indicator" style="--realm-color: {REALM_EFFECTS[activeRealmEffect].color}">
     <span class="text-lg">{REALM_EFFECTS[activeRealmEffect].icon}</span>
     <span class="font-medium">{activeRealmEffect}</span>
@@ -400,7 +476,7 @@
   </div>
 {/if}
 
-{#if activeDoubleClickedRealm && !hideForJournal}
+{#if activeDoubleClickedRealm && !hideOverlays && !introMode && !outroMode}
   <div class="effect-indicator double-clicked" style="--realm-color: {DOUBLE_CLICKED_REALM_EFFECTS[activeDoubleClickedRealm].color}">
     <span class="text-lg">{DOUBLE_CLICKED_REALM_EFFECTS[activeDoubleClickedRealm].icon}</span>
     <span class="font-medium">{activeDoubleClickedRealm}</span>
@@ -415,6 +491,7 @@
 {/if}
 
 <!-- Upside Down Effect Button -->
+{#if !hideUpsideDownButton && !introMode && !outroMode}
 <div class="upside-down-button-container">
   <button
     class="upside-down-button {isAnimating ? 'animating' : ''}"
@@ -423,7 +500,7 @@
     title="Flip the world upside down!"
   >
     <span class="button-icon" class:flipped={isUpsideDown}>🌍</span>
-    <span class="button-text">{isAnimating ? 'Flipping...' : 'Upside Down'}</span>
+    <span class="button-text">{getButtonText()}</span>
   </button>
   {#if isAnimating}
     <div class="flip-progress-bar">
@@ -431,6 +508,7 @@
     </div>
   {/if}
 </div>
+{/if}
 
 <style>
   .realm-marker {
@@ -603,4 +681,61 @@
       background-position: 200% 50%;
     }
   }
+
+  /* Intro Realm Name Styles */
+  .intro-realm-name {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    pointer-events: none;
+  }
+
+  .intro-realm-name.current {
+    animation: introRealmAppear 0.6s ease-out forwards;
+  }
+
+  .intro-realm-name.revealed {
+    opacity: 1;
+  }
+
+  .intro-realm-rune {
+    font-size: 2.2rem;
+    font-weight: bold;
+    color: #ffd700;
+    text-shadow: 0 0 15px #ffaa00, 0 0 30px #ffaa00;
+    background: linear-gradient(135deg, rgba(0, 0, 0, 0.6), rgba(20, 20, 40, 0.7));
+    padding: 8px 16px;
+    border-radius: 8px;
+    border: 1px solid rgba(255, 215, 0, 0.5);
+  }
+
+  .intro-realm-name.current .intro-realm-rune {
+    animation: runeGlow 1.5s ease-in-out infinite alternate;
+    font-size: 2.5rem;
+    border: 2px solid #ffd700;
+    box-shadow: 0 0 30px rgba(255, 215, 0, 0.5);
+  }
+
+  @keyframes introRealmAppear {
+    0% {
+      opacity: 0;
+      transform: scale(0.5) translateY(20px);
+    }
+    100% {
+      opacity: 1;
+      transform: scale(1) translateY(0);
+    }
+  }
+
+  @keyframes runeGlow {
+    0% {
+      text-shadow: 0 0 20px #ffaa00, 0 0 40px #ffaa00;
+    }
+    100% {
+      text-shadow: 0 0 30px #ffd700, 0 0 60px #ffd700, 0 0 80px #ffcc00;
+    }
+  }
+
+  /* Outro animation - reuses intro styles, no additional styles needed */
 </style>
