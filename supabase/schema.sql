@@ -5,6 +5,7 @@
 -- ==========================================
 -- 1. RESET (Caution: Deletes all data)
 -- ==========================================
+drop table if exists realm_journals;
 drop table if exists user_goals;
 drop table if exists garden_history;
 drop table if exists profiles;
@@ -21,6 +22,7 @@ create table profiles (
   assigned_model text, -- The 3D tree model file
   realm text, -- The Norse realm (e.g. Asgard)
   facebook_data jsonb, -- Full latest JSON blob from FB
+  weather_settings jsonb, -- User's weather preferences (mode, manualWeather)
   updated_at timestamp with time zone default timezone('utc'::text, now()) not null,
   created_at timestamp with time zone default timezone('utc'::text, now()) not null
 );
@@ -32,6 +34,8 @@ create table garden_history (
   user_id text references profiles(id) not null,
   snapshot_date date not null,
   facebook_data jsonb, -- The FB data state on that day
+  weather_auto text, -- Auto-generated weather based on time/season
+  weather_manual text, -- User-selected weather (if any)
   created_at timestamp with time zone default timezone('utc'::text, now()) not null,
   unique(user_id, snapshot_date) -- One snapshot per user per day
 );
@@ -47,12 +51,26 @@ create table user_goals (
   updated_at timestamp with time zone default timezone('utc'::text, now()) not null
 );
 
+-- REALM JOURNALS
+-- Stores journal entries for each of the 9 Norse realms
+create table realm_journals (
+  id uuid default gen_random_uuid() primary key,
+  user_id text references profiles(id) not null,
+  realm text not null check (realm in ('Asgard', 'Vanaheim', 'Alfheim', 'Midgard', 'Jötunheim', 'Svartalfheim', 'Niflheim', 'Muspelheim', 'Helheim')),
+  content text not null,
+  created_at timestamp with time zone default timezone('utc'::text, now()) not null
+);
+
+-- Index for faster lookups by user and realm
+create index idx_realm_journals_user_realm on realm_journals(user_id, realm);
+
 -- ==========================================
 -- 3. ENABLE ROW LEVEL SECURITY (RLS)
 -- ==========================================
 alter table profiles enable row level security;
 alter table garden_history enable row level security;
 alter table user_goals enable row level security;
+alter table realm_journals enable row level security;
 
 -- ==========================================
 -- 4. POLICIES (PERMISSIVE FOR DEMO)
@@ -88,6 +106,16 @@ create policy "Enable insert for anon (Demo)"
 create policy "Enable update for anon (Demo)" 
   on user_goals for update using (true);
 
+-- REALM JOURNALS POLICIES
+create policy "Journals are viewable by owner" 
+  on realm_journals for select using (true);
+
+create policy "Enable insert for anon (Demo)" 
+  on realm_journals for insert with check (true);
+
+create policy "Enable delete for anon (Demo)" 
+  on realm_journals for delete using (true);
+
 -- ==========================================
 -- VERIFICATION QUERIES (Run these to check data)
 -- ==========================================
@@ -114,6 +142,9 @@ create policy "Enable update for anon (Demo)"
 -- select 
 --   id,
 --   username,
+--   realm,
+--   assigned_model,
+--   weather_settings,
 --   facebook_data->>'name' as name,
 --   facebook_data->>'email' as email,
 --   facebook_data->'additional_data'->'friends' as friends_full_data,
@@ -123,3 +154,55 @@ create policy "Enable update for anon (Demo)"
 --   facebook_data->'additional_data'->'likes' as likes_full_data,
 --   facebook_data->'additional_data'->'videos' as videos_full_data
 -- from profiles;
+
+-- 6. VIEW GARDEN HISTORY WITH WEATHER
+-- select 
+--   gh.user_id,
+--   p.username,
+--   gh.snapshot_date,
+--   COALESCE(gh.weather_manual, gh.weather_auto) as displayed_weather,
+--   gh.weather_auto as auto_weather,
+--   gh.weather_manual as manual_weather,
+--   gh.facebook_data->>'name' as user_name,
+--   jsonb_array_length(gh.facebook_data->'additional_data'->'posts'->'data') as post_count,
+--   jsonb_array_length(gh.facebook_data->'additional_data'->'friends'->'data') as friend_count,
+--   gh.created_at
+-- from garden_history gh
+-- left join profiles p on gh.user_id = p.id
+-- order by gh.snapshot_date desc, gh.user_id;
+
+-- ==========================================
+-- 7. VIEW ALL USERS' JOURNAL ENTRIES (ADMIN)
+-- ==========================================
+-- This query shows all journal entries from all users
+-- with user details and realm information
+
+-- select 
+--   rj.id as journal_id,
+--   rj.user_id,
+--   p.username,
+--   p.facebook_data->>'name' as user_name,
+--   rj.realm,
+--   rj.content,
+--   rj.created_at
+-- from realm_journals rj
+-- left join profiles p on rj.user_id = p.id
+-- order by rj.created_at desc;
+
+-- 8. VIEW JOURNALS BY REALM (grouped summary)
+-- select 
+--   realm,
+--   count(*) as entry_count,
+--   count(distinct user_id) as unique_users
+-- from realm_journals
+-- group by realm
+-- order by entry_count desc;
+
+-- 9. VIEW SPECIFIC USER'S ALL JOURNALS
+-- select 
+--   rj.realm,
+--   rj.content,
+--   rj.created_at
+-- from realm_journals rj
+-- where rj.user_id = 'REPLACE_WITH_USER_ID'
+-- order by rj.realm, rj.created_at desc;
