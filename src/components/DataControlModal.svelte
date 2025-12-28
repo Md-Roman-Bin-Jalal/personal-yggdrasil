@@ -1,7 +1,10 @@
 <script lang="ts">
     import { onMount, createEventDispatcher } from 'svelte';
     import { facebookAuth, type AuthState } from '$lib/services/facebook';
+    import { supabase } from '$lib/supabaseClient';
     import { fly, fade } from 'svelte/transition';
+    import { calculateMilestoneProgress, type MilestoneProgress } from '$lib/utils/milestones';
+    import { SHOP_TREES, getTreeByModel } from '$lib/data/shopTrees';
 
     export let isOpen = false;
 
@@ -17,13 +20,24 @@
     let timeAgo = '';
     let stringifiedData = '';
     let activeTab = 'overview';
+    
+    // Runes & Milestones data
+    let runePoints = 0;
+    let purchasedTrees: string[] = [];
+    let equippedTree = '';
+    let claimedMilestones: Record<string, boolean> = {};
+    let milestones: MilestoneProgress[] = [];
 
     onMount(() => {
-        const unsubscribe = facebookAuth.subscribe((state) => {
+        const unsubscribe = facebookAuth.subscribe(async (state) => {
             authState = state;
             updateTimeAgo();
             if (state.userData) {
                 stringifiedData = JSON.stringify(state.userData, null, 2);
+                // Fetch runes data when user data is available
+                await fetchRunesData(state.userData.id);
+                // Calculate milestones
+                milestones = calculateMilestoneProgress(state.userData, claimedMilestones);
             }
         });
 
@@ -34,6 +48,25 @@
             clearInterval(interval);
         };
     });
+    
+    async function fetchRunesData(userId: string) {
+        try {
+            const { data, error } = await supabase
+                .from('profiles')
+                .select('rune_points, purchased_trees, assigned_model, milestones_claimed')
+                .eq('id', userId)
+                .single();
+            
+            if (!error && data) {
+                runePoints = data.rune_points || 0;
+                purchasedTrees = data.purchased_trees || ['tree/1-young-oak-seedling.glb'];
+                equippedTree = data.assigned_model || 'tree/1-young-oak-seedling.glb';
+                claimedMilestones = data.milestones_claimed || {};
+            }
+        } catch (e) {
+            console.error('Error fetching runes data:', e);
+        }
+    }
 
     function updateTimeAgo() {
         if (authState.userData?.synced_at) {
@@ -106,12 +139,12 @@
             <div class="flex flex-1 overflow-hidden">
                 <!-- Sidebar / Tabs (Desktop) -->
                 <div class="w-48 bg-gray-800/30 border-r border-gray-800 p-4 hidden md:block space-y-2 overflow-y-auto">
-                    {#each ['overview', 'posts', 'photos', 'friends', 'json'] as tab}
+                    {#each ['overview', 'runes', 'posts', 'photos', 'friends', 'json'] as tab}
                         <button 
                             on:click={() => activeTab = tab}
                             class={`w-full text-left px-4 py-2 rounded-lg text-sm font-medium transition-colors ${activeTab === tab ? 'bg-blue-600/20 text-blue-400 border border-blue-500/30' : 'text-gray-400 hover:bg-gray-800 hover:text-gray-200'}`}
                         >
-                            {tab.charAt(0).toUpperCase() + tab.slice(1)}
+                            {tab === 'runes' ? '🔮 Runes' : tab.charAt(0).toUpperCase() + tab.slice(1)}
                         </button>
                     {/each}
                 </div>
@@ -192,6 +225,90 @@
                                 </div>
                             </div>
                         
+                        <!-- Runes & Milestones Tab -->
+                        {:else if activeTab === 'runes'}
+                            <div class="space-y-6">
+                                <!-- Rune Points Summary -->
+                                <div class="bg-gradient-to-r from-amber-900/20 to-orange-900/20 rounded-xl p-6 border border-amber-500/30">
+                                    <div class="flex items-center justify-between">
+                                        <div class="flex items-center gap-4">
+                                            <span class="text-4xl text-amber-400">ᚱ</span>
+                                            <div>
+                                                <p class="text-amber-300/70 text-sm uppercase tracking-wider">Rune Points</p>
+                                                <p class="text-3xl font-bold text-amber-400">{runePoints}</p>
+                                            </div>
+                                        </div>
+                                        <a href="/shop" class="px-4 py-2 bg-amber-500/20 hover:bg-amber-500/30 text-amber-400 rounded-lg text-sm font-medium border border-amber-500/30 hover:border-amber-400 transition-all">
+                                            Visit Shop →
+                                        </a>
+                                    </div>
+                                </div>
+
+                                <!-- Equipped Tree -->
+                                <div class="bg-gray-800/40 rounded-xl p-4 border border-gray-700">
+                                    <h4 class="text-sm text-gray-400 uppercase tracking-wider mb-3">Equipped Tree</h4>
+                                    {#if getTreeByModel(equippedTree)}
+                                        {@const tree = getTreeByModel(equippedTree)}
+                                        <div class="flex items-center gap-4">
+                                            <div class="w-12 h-12 rounded-full bg-emerald-500/20 border border-emerald-500/30 flex items-center justify-center">
+                                                <span class="text-xl text-emerald-400">{tree?.rune}</span>
+                                            </div>
+                                            <div>
+                                                <p class="text-white font-medium">{tree?.name}</p>
+                                                <p class="text-gray-500 text-xs">{tree?.tier}</p>
+                                            </div>
+                                        </div>
+                                    {:else}
+                                        <p class="text-gray-500">No tree equipped</p>
+                                    {/if}
+                                </div>
+
+                                <!-- Purchased Trees -->
+                                <div class="bg-gray-800/40 rounded-xl p-4 border border-gray-700">
+                                    <h4 class="text-sm text-gray-400 uppercase tracking-wider mb-3">Owned Trees ({purchasedTrees.length})</h4>
+                                    <div class="grid grid-cols-2 gap-2">
+                                        {#each purchasedTrees as treeModel}
+                                            {@const tree = getTreeByModel(treeModel)}
+                                            {#if tree}
+                                                <div class="flex items-center gap-2 p-2 bg-gray-800/50 rounded-lg border {equippedTree === treeModel ? 'border-green-500/50' : 'border-gray-700'}">
+                                                    <span class="text-lg">{tree.rune}</span>
+                                                    <span class="text-sm text-gray-300 truncate">{tree.name}</span>
+                                                    {#if equippedTree === treeModel}
+                                                        <span class="ml-auto text-xs text-green-400">✓</span>
+                                                    {/if}
+                                                </div>
+                                            {/if}
+                                        {/each}
+                                    </div>
+                                </div>
+
+                                <!-- Milestones Progress -->
+                                <div class="bg-gray-800/40 rounded-xl p-4 border border-gray-700">
+                                    <h4 class="text-sm text-gray-400 uppercase tracking-wider mb-3">Milestone Progress</h4>
+                                    <div class="space-y-3">
+                                        {#each milestones as mp}
+                                            <div class="flex items-center gap-3">
+                                                <span class="text-lg {mp.isClaimed ? 'opacity-50' : mp.isComplete ? 'text-green-400' : 'text-gray-500'}">{mp.milestone.rune}</span>
+                                                <div class="flex-1">
+                                                    <div class="flex items-center justify-between mb-1">
+                                                        <span class="text-xs {mp.isClaimed ? 'text-gray-600' : 'text-gray-400'}">{mp.milestone.label}</span>
+                                                        <span class="text-xs {mp.isClaimed ? 'text-gray-600' : mp.isComplete ? 'text-green-400' : 'text-gray-500'}">
+                                                            {mp.isClaimed ? '✓ Claimed' : mp.isComplete ? 'Ready!' : `${Math.round(mp.progress)}%`}
+                                                        </span>
+                                                    </div>
+                                                    <div class="h-1.5 bg-gray-700 rounded-full overflow-hidden">
+                                                        <div 
+                                                            class="h-full transition-all {mp.isClaimed ? 'bg-gray-600' : mp.isComplete ? 'bg-green-500' : 'bg-amber-500/50'}"
+                                                            style="width: {mp.progress}%"
+                                                        ></div>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        {/each}
+                                    </div>
+                                </div>
+                            </div>
+
                         <!-- Posts Tab -->
                         {:else if activeTab === 'posts'}
                             <h3 class="text-lg font-medium text-white mb-4">Recent Posts</h3>
@@ -267,12 +384,12 @@
             
             <!-- Mobile Tabs (Bottom) -->
             <div class="md:hidden border-t border-gray-800 p-2 flex overflow-x-auto gap-2 bg-gray-900">
-                 {#each ['overview', 'posts', 'photos', 'friends', 'json'] as tab}
+                 {#each ['overview', 'runes', 'posts', 'photos', 'friends', 'json'] as tab}
                         <button 
                             on:click={() => activeTab = tab}
                             class={`flex-shrink-0 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${activeTab === tab ? 'bg-blue-600/20 text-blue-400 border border-blue-500/30' : 'text-gray-400 bg-gray-800'}`}
                         >
-                            {tab.charAt(0).toUpperCase() + tab.slice(1)}
+                            {tab === 'runes' ? '🔮' : tab.charAt(0).toUpperCase() + tab.slice(1)}
                         </button>
                     {/each}
             </div>

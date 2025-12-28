@@ -1,10 +1,13 @@
 import { browser } from '$app/environment';
 import { supabase } from '$lib/supabaseClient';
-import { PUBLIC_FACEBOOK_APP_ID, PUBLIC_POSTS_PER_TREE_LEVEL } from '$env/static/public';
+import { PUBLIC_FACEBOOK_APP_ID } from '$env/static/public';
 
 // Facebook App Configuration
 const FACEBOOK_APP_ID = PUBLIC_FACEBOOK_APP_ID;
 const REDIRECT_URI = browser ? window.location.origin : '';
+
+// Default tree model for new users
+const DEFAULT_TREE_MODEL = 'tree/1-young-oak-seedling.glb';
 
 // ... (existing constants)
 
@@ -222,54 +225,13 @@ class FacebookAuthService {
                 throw fetchError;
             }
 
-            // 2. Determine Tree Model based on Posts Count (Activity)
-            // Note: 'life_events' edge is not available on User node in v19.0
-            const posts = userData.additional_data?.posts?.data || [];
-            const activityCount = posts.length;
-
-            // Base model is index 1 (Young Oak Seedling)
-            // Progression: Index = 1 + activityCount
-            // Models: 
-            // 0: 0-Sprouting Life.glb
-            // 1: 1-Young Oak Seedling.glb (Default)
-            // 2: 2-Lush Canopy.glb
-            // 3: 3-Ancient Oak Tree.glb
-            // 4: 4-Ancient Oak.glb
-
-            // Progression Threshold
-            const postsPerLevel = parseInt(PUBLIC_POSTS_PER_TREE_LEVEL || '20', 10);
-
-            const availableModels = [
-                'transition/0-Sprouting Life.glb',
-                'transition/1-Young Oak Seedling.glb',
-                'transition/2-Lush Canopy.glb',
-                'transition/3-Ancient Oak Tree.glb',
-                'transition/4-Ancient Oak.glb'
-            ];
-
-            // Calculate target index
-            // e.g. 0 posts = index 1
-            // 20 posts = index 2
-            // 40 posts = index 3
-            // 60 posts = index 4
-            const rawLevel = activityCount / postsPerLevel;
-            const levelFloor = Math.floor(rawLevel);
-            const targetIndex = Math.min(1 + levelFloor, availableModels.length - 1);
-
-            console.log('--- Tree Progression Debug ---');
-            console.log('Posts:', activityCount);
-            console.log('Env raw:', PUBLIC_POSTS_PER_TREE_LEVEL);
-            console.log('Threshold parsed:', postsPerLevel);
-            console.log('Raw Level:', rawLevel);
-            console.log('Calculated Index:', targetIndex);
-            console.log('Assigned Model:', availableModels[targetIndex]);
-            console.log('-----------------------------');
-
-            const assignedModel = availableModels[targetIndex];
+            // 2. For new users, assign the default tree model
+            // Tree progression is now handled via the shop/rune system, not posts count
+            const assignedModel = DEFAULT_TREE_MODEL;
 
             if (existingUser) {
-                // 3. User exists: Update data
-                console.log('User exists, updating data and model...');
+                // 3. User exists: Update data, keep their current assigned_model
+                console.log('User exists, updating data...');
 
                 // If we fetched a realm, ensure it's in our local state
                 if (existingUser.realm) {
@@ -280,26 +242,44 @@ class FacebookAuthService {
                     userData.username = existingUser.username;
                 }
 
-                // CRITICAL: Update local state with the new model so UI reflects it immediately
-                userData.assigned_model = assignedModel;
-                if (this.userData) this.userData.assigned_model = assignedModel;
+                // Keep existing assigned_model from database (don't override user's equipped tree)
+                // Fetch full profile to get assigned_model
+                const { data: fullProfile } = await supabase
+                    .from('profiles')
+                    .select('assigned_model, rune_points, purchased_trees, milestones_claimed')
+                    .eq('id', userData.id)
+                    .single();
+
+                if (fullProfile?.assigned_model) {
+                    userData.assigned_model = fullProfile.assigned_model;
+                    if (this.userData) this.userData.assigned_model = fullProfile.assigned_model;
+                }
+
+                // Store rune data in local state
+                if (fullProfile) {
+                    userData.rune_points = fullProfile.rune_points || 0;
+                    userData.purchased_trees = fullProfile.purchased_trees || [DEFAULT_TREE_MODEL];
+                    userData.milestones_claimed = fullProfile.milestones_claimed || {};
+                }
 
                 const { error: updateError } = await supabase
                     .from('profiles')
                     .update({
                         facebook_data: userData,
-                        assigned_model: assignedModel, // Update model based on new life events
                         updated_at: new Date().toISOString()
                     })
                     .eq('id', userData.id);
 
                 if (updateError) throw updateError;
             } else {
-                // 4. New User: Assign default tree (or progressed if they already have life events)
-                console.log('New user, assigning tree model:', assignedModel);
+                // 4. New User: Assign default tree
+                console.log('New user, assigning default tree model:', assignedModel);
 
                 // Update local state
                 userData.assigned_model = assignedModel;
+                userData.rune_points = 0;
+                userData.purchased_trees = [DEFAULT_TREE_MODEL];
+                userData.milestones_claimed = {};
                 if (this.userData) this.userData.assigned_model = assignedModel;
 
                 const { error: insertError } = await supabase
@@ -308,6 +288,8 @@ class FacebookAuthService {
                         id: userData.id,
                         facebook_data: userData,
                         assigned_model: assignedModel,
+                        rune_points: 0,
+                        purchased_trees: [DEFAULT_TREE_MODEL],
                         // Realm is initially null, set by onboarding
                         created_at: new Date().toISOString(),
                         updated_at: new Date().toISOString()
@@ -322,19 +304,37 @@ class FacebookAuthService {
             // 4. Save to History (Daily Snapshot)
             try {
                 const today = new Date().toISOString().split('T')[0];
+
+                // Get current weather from store
+                const { weatherStore, getTimeBasedWeather, getCurrentHour, getCurrentSeason } = await import('$lib/utils/weatherUtils');
+
+                let weatherState: any = null;
+                const unsubscribe = weatherStore.subscribe(state => {
+                    weatherState = state;
+                });
+                unsubscribe();
+
+                // Calculate auto weather based on time/season
+                const autoWeather = getTimeBasedWeather(getCurrentHour(), getCurrentSeason());
+
+                // Get manual weather if user has set it
+                const manualWeather = weatherState?.isAuto ? null : weatherState?.current;
+
                 const { error: historyError } = await supabase
                     .from('garden_history')
                     .upsert({
                         user_id: userData.id,
                         snapshot_date: today,
                         facebook_data: userData,
-                        created_at: new Date().toISOString() // upsert might ignore this on update depending on config, but harmless
+                        weather_auto: autoWeather,
+                        weather_manual: manualWeather,
+                        created_at: new Date().toISOString()
                     }, { onConflict: 'user_id, snapshot_date' });
 
                 if (historyError) {
                     console.error('Failed to save history snapshot:', historyError);
                 } else {
-                    console.log('Saved history snapshot for', today);
+                    console.log('Saved history snapshot for', today, 'with auto:', autoWeather, 'manual:', manualWeather);
                 }
             } catch (histErr) {
                 console.error('History save exception:', histErr);
