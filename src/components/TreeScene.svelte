@@ -6,6 +6,8 @@
   import LeafProgressMeter from './LeafProgressMeter.svelte';
   import RealmEffectSystem from './RealmEffectSystem.svelte';
   import DoubleClickedRealmEffectSystem from './DoubleClickedRealmEffectSystem.svelte';
+  import RuneMatrixEffect from './RuneMatrixEffect.svelte';
+  import MimirsWhispersEffect from './MimirsWhispersEffect.svelte';
   import { REALM_EFFECTS, type RealmName } from '$lib/utils/realmEffects';
   import { DOUBLE_CLICKED_REALM_EFFECTS } from '$lib/utils/doubleClickedRealmEffects';
   import { createEventDispatcher, onMount } from 'svelte';
@@ -61,6 +63,10 @@
   const STAY_DURATION = 1000; // 5 seconds to stay upside down
   let animationStartTime: number | null = null;
   let animationPhase: 'spin-horizontal' | 'pause-1' | 'flip-down' | 'stay' | 'flip-up' | 'pause-2' | 'spin-back' | null = null;
+  
+  // New Feature States
+  let showRuneMatrix = false;
+  let showMimirsWhispers = false;
   
   // Function to trigger the upside down effect
   function triggerUpsideDown() {
@@ -368,6 +374,8 @@
     <DoubleClickedRealmEffectSystem activeRealm={activeDoubleClickedRealm} />
     {/if}
 
+
+
     <!-- Scene Group for upside-down rotation effect (only tree and realm names) -->
     <T.Group rotation.y={horizontalRotation} rotation.z={verticalRotation}>
       <!-- Model -->
@@ -449,6 +457,11 @@
       {/if}
     </T.Group>
 
+    <!-- New Effects -->
+    {#if showRuneMatrix}
+      <RuneMatrixEffect />
+    {/if}
+
     <!-- Leaf Progress Meter (stays normal, not affected by upside-down) -->
     {#if goalProgress > 0 && goalType && !hideGoalLeaves && !hideOverlays && !introMode && !outroMode}
       <LeafProgressMeter 
@@ -460,6 +473,11 @@
     {/if}
   </Canvas>
 </div>
+
+<!-- Mimir's Whispers (2D Overlay) -->
+{#if showMimirsWhispers && !hideOverlays && !introMode && !outroMode}
+  <MimirsWhispersEffect on:complete={() => dispatch('whispersComplete')} />
+{/if}
 
 <!-- Active Effect Indicator (hidden when journal is open, intro mode, or outro mode) -->
 {#if activeRealmEffect && !hideOverlays && !introMode && !outroMode}
@@ -493,6 +511,25 @@
 <!-- Upside Down Effect Button -->
 {#if !hideUpsideDownButton && !introMode && !outroMode}
 <div class="upside-down-button-container">
+  <!-- Mimir's Whispers Button -->
+  <button
+    class="feature-button {showMimirsWhispers ? 'active' : ''}"
+    on:click={() => showMimirsWhispers = !showMimirsWhispers}
+    title="Toggle Mimir's Whispers"
+  >
+    <span class="button-icon whispers-icon">💭</span>
+    <span class="button-text">Whispers</span>
+  </button>
+
+  <!-- Rune Matrix Button -->
+  <button
+    class="feature-button {showRuneMatrix ? 'active' : ''}"
+    on:click={() => showRuneMatrix = !showRuneMatrix}
+    title="Toggle Rune Matrix"
+  >
+    <span class="button-icon matrix-icon">ᚠ</span>
+    <span class="button-text">Matrix</span>
+  </button>
   <button
     class="upside-down-button {isAnimating ? 'animating' : ''}"
     on:click={triggerUpsideDown}
@@ -653,6 +690,42 @@
   .button-text {
     font-size: 0.9rem;
     letter-spacing: 0.5px;
+    padding-left: 6px;
+  }
+  
+  .matrix-icon {
+    margin-left: 30px;
+  }
+  
+  .whispers-icon {
+    margin-left: 15px;
+  }
+  
+  .feature-button {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 16px;
+    background: rgba(0, 0, 0, 0.6);
+    border: 1px solid #ffd700;
+    border-radius: 50px;
+    color: #ffffff;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.3s ease;
+    width: 100%; /* Match width in flex column */
+    justify-content: flex-start;
+  }
+
+  .feature-button:hover {
+    background: rgba(255, 215, 0, 0.2);
+    box-shadow: 0 0 15px rgba(255, 215, 0, 0.3);
+  }
+
+  .feature-button.active {
+    background: rgba(255, 215, 0, 0.3);
+    box-shadow: 0 0 20px rgba(255, 215, 0, 0.5);
+    border-color: #ffffff;
   }
 
   .flip-progress-bar {

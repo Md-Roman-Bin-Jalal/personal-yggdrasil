@@ -704,6 +704,7 @@
   }
 
   // Handle milestone claim updates
+
   function handleMilestoneUpdate(event: CustomEvent<{ runePoints: number; claimedMilestones: Record<string, boolean> }>) {
       runePoints = event.detail.runePoints;
       claimedMilestones = event.detail.claimedMilestones;
@@ -716,6 +717,26 @@
       if (isOwner && !selectedDate) {
           saveDailySnapshot();
       }
+  }
+
+  // Handle Whispers Completion (Increment Rune Points)
+  async function handleWhispersComplete() {
+    if (!isOwner || selectedDate) return; // Only owner can earn points
+    
+    runePoints += 1;
+    
+    // Optimistic update done, now save to DB
+    try {
+      await supabase
+        .from('profiles')
+        .update({ rune_points: runePoints })
+        .eq('id', viewerId);
+        
+      console.log('Rune points updated:', runePoints);
+    } catch (e) {
+      console.error('Error updating rune points:', e);
+      // Revert on error? Or just let it slide for UX
+    }
   }
 </script>
 
@@ -855,6 +876,7 @@
         {outroCurrentRealm}
         {ownedRealms}
         on:openJournal={handleOpenJournal}
+        on:whispersComplete={handleWhispersComplete}
       />
     {/if}
   </div>
