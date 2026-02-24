@@ -1,4 +1,4 @@
-# Yggdrasil: A Personal Growth Visualization
+# Personal Yggdrasil : 3D Data Growth Visualization
 
 A SvelteKit + Three.js (Threlte) project that visualizes personal data as a growing "Yggdrasil" tree from Norse mythology. Transform your Facebook activity into a metaphorical garden where each interaction becomes a leaf, realm, or milestone in your personal growth journey.
 
